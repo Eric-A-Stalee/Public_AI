@@ -170,6 +170,44 @@ test("latest transformed headline does not silently fall back when its required 
   assert.equal(reading.change, null);
 });
 
+test("an explicit October CPI gap blocks that annual comparison and November recovers without bridging it", () => {
+  // Synthetic levels reproduce the missing October 2025 denominator without
+  // depending on the changing published snapshot or inventing a replacement.
+  const data = snapshot([
+    point("2025-09-01", 100),
+    point("2025-10-01", null),
+    point("2025-11-01", 200),
+    point("2026-09-01", 105),
+  ]);
+  const options = { transform: "yoy", frequency: "Monthly" };
+  const september = latestReading(data, "TEST", options);
+  assert.equal(september.date, "2026-09-01");
+  near(september.value, 5);
+
+  data.series.TEST.observations.push(point("2026-10-01", 107));
+  const october = latestReading(data, "TEST", options);
+  assert.equal(latestReading(data, "TEST").value, 107);
+  assert.equal(october.date, "2026-10-01");
+  assert.equal(october.value, null);
+  assert.equal(october.previousDate, "2026-09-01");
+  near(october.previousValue, 5);
+  assert.equal(october.change, null);
+
+  data.series.TEST.observations.push(point("2026-11-01", 208));
+  const november = latestReading(data, "TEST", options);
+  assert.equal(november.date, "2026-11-01");
+  near(november.value, 4);
+  assert.equal(november.previousDate, "2026-10-01");
+  assert.equal(november.previousValue, null);
+  assert.equal(november.change, null);
+  assert.equal(
+    pointsFor(data, "TEST", options).find(({ date }) => date === "2026-10-01")
+      .value,
+    null,
+  );
+  assert.equal(data.series.TEST.observations[1].value, null);
+});
+
 test("monthly comparisons do not skip a missing previous month or an explicit null", () => {
   for (const observations of [
     [point("2026-01-01", 100), point("2026-03-01", 120)],
