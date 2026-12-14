@@ -64,7 +64,7 @@ If one source fails, its last valid observations and successful retrieval time r
 
 ## Coverage and definitions
 
-The default configuration collects 35 FRED series and keeps one restricted series explicitly disabled. Some underlying series support multiple derived metrics.
+The default configuration collects 40 FRED series and keeps one restricted series explicitly disabled. Some underlying series support multiple derived metrics.
 
 | Displayed measure          | Source IDs                                                                              | Definition                                                                                                                                                                               |
 | -------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -92,6 +92,16 @@ The default configuration collects 35 FRED series and keeps one restricted serie
 | High-yield credit spread   | `BAMLH0A0HYM2` (disabled)                                                               | Correct ICE BofA option-adjusted spread series, subject to redistribution restrictions. HYG's ETF share price is not this measure.                                                       |
 
 Exact calendar lags matter. A missing month does not make the previous available month a valid substitute for a one-month or twelve-month comparison. Historical observations can be revised, including payroll benchmarks and seasonal adjustments. All calculations use the currently retrieved vintage; this is not a point-in-time backtesting dataset.
+
+### Matched-quarter real earnings
+
+The Labor tab also compares average hourly and weekly private-payroll earnings, and median usual weekly earnings of full-time wage and salary workers, on one quarterly axis. It defaults to Q1 2020 = 100 and permits an explicit shared baseline and SA or NSA CPI-U. It does not silently rebase if the selected quarter is missing or rolls out of the seven-year collection window.
+
+The five additional sources are [AWHAETP](https://fred.stlouisfed.org/series/AWHAETP) (paid hours), [CES0500000011](https://fred.stlouisfed.org/series/CES0500000011) (average weekly earnings), [AHETPI](https://fred.stlouisfed.org/series/AHETPI) (production and nonsupervisory hourly earnings), [LES1252881600Q](https://fred.stlouisfed.org/series/LES1252881600Q) (official real median weekly earnings), and [ECIWAG](https://fred.stlouisfed.org/series/ECIWAG) (employment cost wage index). They populate on a successful refresh; existing snapshots without these sources display unavailable values.
+
+Each monthly series requires all three observations in its quarter. Average weekly earnings use the published CES series rather than multiplying quarterly average hours by quarterly average hourly earnings. Native quarterly series are not expanded into months. Custom real growth divides nominal levels by the same quarter's average CPI, then compares exact calendar lags or the chosen baseline. The official real median is never deflated again. NSA CPI may introduce seasonal variation in QoQ comparisons. Gaps remain null, including absent calendar quarters, and the index resumes using its original baseline. The latest matched hourly/median quarter determines the summary date for every measure, even if a supplemental series has a different release schedule. A missing supplemental measure does not silently shift its comparison date.
+
+CES paid hours, CPS full-time usual weekly earnings and ECI fixed-weight compensation measures describe different populations and concepts. They are diagnostic comparisons, not a causal decomposition. The existing cumulative comparison and its controls remain unchanged.
 
 ### Cumulative inflation and earnings
 
