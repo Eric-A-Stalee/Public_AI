@@ -132,6 +132,24 @@ export function parseFredCsv(text, id, options = {}) {
   );
 }
 
+/** DataHub publishes a provisional final month; do not treat it as a monthly average. */
+export function parseShillerCsv(text, options = {}) {
+  const rows = parseCsvRows(text);
+  const header = rows.shift();
+  if (!header || header[0] !== "Date" || header[1] !== "SP500")
+    throw new Error("Unexpected Shiller CSV header.");
+  const observations = rows.map((row) => {
+    if (row.length !== header.length || !validDate(row[0]) || !row[0].endsWith("-01"))
+      throw new Error("Invalid Shiller monthly observation.");
+    const value = row[1];
+    if (value !== "" && value !== "." && (!NUMERIC_PATTERN.test(value) || Number(value) <= 0))
+      throw new Error("Invalid Shiller price.");
+    return { date: row[0], value };
+  });
+  const latest = observations.reduce((last, row) => row.date > last ? row.date : last, "");
+  return normalizeObservations(observations.filter((row) => row.date !== latest), options);
+}
+
 export function parseFredJson(text, options = {}) {
   let payload;
   try {
@@ -176,6 +194,10 @@ export function validateConfig(config) {
       series.staleAfterDays <= 0
     )
       throw new Error(`Incomplete series metadata: ${id}`);
+    if (series.startDate !== undefined && !validDate(series.startDate))
+      throw new Error(`Invalid history start: ${id}`);
+    if (series.provider !== undefined && !(series.provider === "shiller" && id === "SHILLERSPX"))
+      throw new Error(`Unsupported provider: ${id}`);
     if (!series.enabled && !series.reason)
       throw new Error(`Disabled series needs a reason: ${id}`);
   }
@@ -295,6 +317,7 @@ export async function fetchFredSeries(
     timeoutMs = 15_000,
     retries = 2,
     sleep = delay,
+    provider = "fred",
   } = {},
 ) {
   if (
@@ -313,11 +336,14 @@ export async function fetchFredSeries(
     timeoutMs > 60_000
   )
     throw new Error("Invalid retry or timeout configuration.");
-  const useApi = Boolean(apiKey);
+  const shiller = provider === "shiller" && id === "SHILLERSPX";
+  const useApi = !shiller && Boolean(apiKey);
   // Graph CSV is a documented export surface, not a versioned API. It permits an
   // initial no-key bootstrap. Configured API failures NEVER fall back to CSV.
   const url = new URL(
-    useApi
+    shiller
+      ? "https://raw.githubusercontent.com/datasets/s-and-p-500/main/data/data.csv"
+      : useApi
       ? "https://api.stlouisfed.org/fred/series/observations"
       : "https://fred.stlouisfed.org/graph/fredgraph.csv",
   );
@@ -333,7 +359,7 @@ export async function fetchFredSeries(
       limit: "100000",
       offset: "0",
     }).forEach(([key, value]) => url.searchParams.set(key, value));
-  } else {
+  } else if (!shiller) {
     Object.entries({ id, cosd: startDate, coed: endDate }).forEach(
       ([key, value]) => url.searchParams.set(key, value),
     );
@@ -359,16 +385,18 @@ export async function fetchFredSeries(
             : 0;
         await response.body?.cancel();
         throw new ProviderError(
-          `FRED returned HTTP ${response.status}.`,
+          `${shiller ? "Shiller" : "FRED"} returned HTTP ${response.status}.`,
           retryable,
           retryAfterMs,
         );
       }
       const contentType = response.headers.get("content-type") || "";
       if (/html/i.test(contentType))
-        throw new ProviderError("FRED returned HTML instead of observations.");
+        throw new ProviderError(shiller ? "Shiller returned HTML instead of observations." : "FRED returned HTML instead of observations.");
       const body = await responseText(response);
-      return useApi
+      return shiller
+        ? parseShillerCsv(body, { startDate, endDate })
+        : useApi
         ? parseFredJson(body, { startDate, endDate })
         : parseFredCsv(body, id, { startDate, endDate });
     } catch (error) {
@@ -382,9 +410,9 @@ export async function fetchFredSeries(
         // Never log error.message from fetch; it can contain the API-key URL.
         if (error instanceof ProviderError) throw new Error(error.message);
         if (controller.signal.aborted)
-          throw new Error("FRED request timed out.");
+          throw new Error(shiller ? "Shiller request timed out." : "FRED request timed out.");
         if (error instanceof TypeError || error.name === "AbortError")
-          throw new Error("FRED network request failed.");
+          throw new Error(shiller ? "Shiller network request failed." : "FRED network request failed.");
         throw error;
       }
       retryDelay = Math.max(500 * 2 ** attempt, error.retryAfterMs || 0);
@@ -445,15 +473,17 @@ export async function collectSnapshot(
         continue;
       }
       const prior = previous?.series[id];
+      const seriesStart = metadata.startDate ?? startDate;
       try {
         const observations = normalizeObservations(
           await fetchSeries(id, {
             ...requestOptions,
             apiKey,
-            startDate,
+            startDate: seriesStart,
             endDate: today,
+            ...(metadata.provider ? { provider: metadata.provider } : {}),
           }),
-          { startDate, endDate: today },
+          { startDate: seriesStart, endDate: today },
         );
         results.set(id, {
           id,
@@ -496,6 +526,7 @@ export async function collectSnapshot(
       apiKey
         ? "Retrieved through the FRED observations API."
         : "Bootstrap mode: retrieved from official FRED graph CSV exports without an API key. Configure FRED_API_KEY for the supported observations API; the graph export URL is not a versioned API contract.",
+      ...(config.SHILLERSPX?.enabled ? ["Historical S&P prices are sourced separately from Robert Shiller via DataHub Core; latest provisional month omitted."] : []),
       "Observation dates identify the measured period, not the retrieval time. Monthly and quarterly observations are often dated at the start of their period; releases can be delayed and revised.",
       "Each successful request replaces its historical window to incorporate revisions. Failed series retain their last successful observations and retrieval timestamp.",
       "Source attribution and series-specific restrictions are recorded in config/series.json. FRED is an aggregator; original providers retain their applicable rights.",
