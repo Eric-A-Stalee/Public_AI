@@ -428,5 +428,65 @@
     "enabled": false,
     "category": "risk",
     "reason": "Disabled: ICE index data has redistribution restrictions. Configure a separately licensed source before publishing observations. HYG ETF share price is not a credit spread."
+  },
+  "AWHAETP": {
+    "id": "AWHAETP",
+    "label": "Average weekly paid hours, private payrolls",
+    "unit": "hours per week",
+    "frequency": "monthly",
+    "staleAfterDays": 75,
+    "source": "U.S. Bureau of Labor Statistics via FRED",
+    "sourceUrl": "https://fred.stlouisfed.org/series/AWHAETP",
+    "enabled": true,
+    "category": "labor",
+    "notes": "Seasonally adjusted. CES hours paid per payroll employee; not scheduled hours or CPS full-time hours."
+  },
+  "CES0500000011": {
+    "id": "CES0500000011",
+    "label": "Average weekly earnings, private payrolls",
+    "unit": "dollars per week",
+    "frequency": "monthly",
+    "staleAfterDays": 75,
+    "source": "U.S. Bureau of Labor Statistics via FRED",
+    "sourceUrl": "https://fred.stlouisfed.org/series/CES0500000011",
+    "enabled": true,
+    "category": "labor",
+    "notes": "Seasonally adjusted. Published CES average weekly earnings for all private nonfarm employees; includes the effect of paid hours."
+  },
+  "AHETPI": {
+    "id": "AHETPI",
+    "label": "Average hourly earnings, production and nonsupervisory employees",
+    "unit": "dollars per hour",
+    "frequency": "monthly",
+    "staleAfterDays": 75,
+    "source": "U.S. Bureau of Labor Statistics via FRED",
+    "sourceUrl": "https://fred.stlouisfed.org/series/AHETPI",
+    "enabled": true,
+    "category": "labor",
+    "notes": "Seasonally adjusted. CES production and nonsupervisory private nonfarm employees; not a median."
+  },
+  "LES1252881600Q": {
+    "id": "LES1252881600Q",
+    "label": "Real median usual weekly earnings, full-time workers",
+    "unit": "1982–1984 CPI-adjusted dollars per week",
+    "frequency": "quarterly",
+    "staleAfterDays": 210,
+    "source": "U.S. Bureau of Labor Statistics via FRED",
+    "sourceUrl": "https://fred.stlouisfed.org/series/LES1252881600Q",
+    "enabled": true,
+    "category": "labor",
+    "notes": "Seasonally adjusted. Published CPS real weekly median; already inflation-adjusted, never deflate again. Rounded constant-dollar values can differ from a custom CPI ratio."
+  },
+  "ECIWAG": {
+    "id": "ECIWAG",
+    "label": "Employment Cost Index: wages and salaries, private industry",
+    "unit": "index Dec 2005=100",
+    "frequency": "quarterly",
+    "staleAfterDays": 210,
+    "source": "U.S. Bureau of Labor Statistics via FRED",
+    "sourceUrl": "https://fred.stlouisfed.org/series/ECIWAG",
+    "enabled": true,
+    "category": "labor",
+    "notes": "Seasonally adjusted. Fixed employment weights reduce occupation and industry composition effects; wages and salaries only, not benefits or weekly take-home pay."
   }
 }

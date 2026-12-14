@@ -24,6 +24,7 @@ import {
 } from "./model.js";
 import { useSnapshot } from "./useSnapshot.js";
 import CumulativeComparison from "./CumulativeComparison.jsx";
+import RealEarningsComparison from "./RealEarningsComparison.jsx";
 
 const TABS = ["Overview", "Rates", "Inflation", "Growth", "Labor", "Risk"];
 const COLORS = ["#71d6a1", "#68c8d9", "#e5bd72", "#ac9ee7"];
@@ -937,6 +938,7 @@ function Section({ tab, snapshot, range, cumulative, print = false }) {
       )}
       {tab === "Labor" && (
         <>
+          <RealEarningsComparison snapshot={snapshot} print={print} />
           {print ? (
             <p className="cumulative-report-note">
               Cumulative{" "}
