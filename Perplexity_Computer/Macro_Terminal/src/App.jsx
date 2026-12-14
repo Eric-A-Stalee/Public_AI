@@ -26,6 +26,7 @@ import { useSnapshot } from "./useSnapshot.js";
 import CumulativeComparison from "./CumulativeComparison.jsx";
 import RealEarningsComparison from "./RealEarningsComparison.jsx";
 import SentimentChart from "./SentimentChart.jsx";
+import EquityWageChart from "./EquityWageChart.jsx";
 
 const TABS = ["Overview", "Rates", "Inflation", "Growth", "Labor", "Risk"];
 const COLORS = ["#71d6a1", "#68c8d9", "#e5bd72", "#ac9ee7"];
@@ -924,6 +925,7 @@ function Section({ tab, snapshot, range, cumulative, print = false }) {
             />
           </div>
           <SentimentChart snapshot={snapshot} print={print} />
+          <EquityWageChart snapshot={snapshot} print={print} />
           <ReadingPanel
             snapshot={snapshot}
             keys={["gdp", "housing", "money"]}

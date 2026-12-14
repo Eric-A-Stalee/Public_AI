@@ -343,7 +343,8 @@
     "sourceUrl": "https://fred.stlouisfed.org/series/LES1252881500Q",
     "enabled": true,
     "category": "labor",
-    "notes": "Nominal median usual weekly earnings of full-time wage and salary workers age 16 and older, seasonally adjusted. Excludes self-employed workers. Observation dates identify quarter starts. This is a weekly earnings median, not an hourly rate or a matched sample of the same workers; hours and workforce composition can change."
+    "notes": "Nominal median usual weekly earnings of full-time wage and salary workers age 16 and older, seasonally adjusted. Excludes self-employed workers. Observation dates identify quarter starts. This is a weekly earnings median, not an hourly rate or a matched sample of the same workers; hours and workforce composition can change. Full available history begins Q1 1979; used with matched-quarter S&P price averages for the equity-to-earnings ratio.",
+    "startDate": "1979-01-01"
   },
   "ICSA": {
     "id": "ICSA",
