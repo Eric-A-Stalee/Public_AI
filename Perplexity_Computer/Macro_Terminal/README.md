@@ -38,7 +38,7 @@ The unit tests inject provider responses to check parsing, revisions, missing ob
 
 ## How updates work
 
-`config/series.json` declares each source's identifier, units, frequency, attribution, observation-age threshold, and whether collection is enabled. `scripts/refresh-data.mjs` collects the preceding seven years, validates the responses, and atomically replaces `public/data/latest.json`. A successful retrieval replaces that source's full window so historical revisions are incorporated; it is not an append-only feed. The shared data code lives in `scripts/data-lib.mjs`.
+`config/series.json` declares each source's identifier, units, frequency, attribution, observation-age threshold, and whether collection is enabled. `scripts/refresh-data.mjs` collects the preceding seven years by default (individual series can override the start date), validates the responses, and atomically replaces `public/data/latest.json`. A successful retrieval replaces that source's full window so historical revisions are incorporated; it is not an append-only feed. The shared data code lives in `scripts/data-lib.mjs`.
 
 The browser fetches `data/latest.json` on opening the dashboard, every five minutes while it remains open, and when the user requests a check. The browser never calls FRED or receives an API key. Its check button reads the most recently published snapshot; it does not trigger a GitHub workflow or make upstream releases happen sooner. `src/model.js` derives cards, charts, changes, and descriptive readings from the same observations. There is no automatically generated financial forecast or LLM commentary.
 
@@ -64,7 +64,7 @@ If one source fails, its last valid observations and successful retrieval time r
 
 ## Coverage and definitions
 
-The default configuration collects 40 FRED series and keeps one restricted series explicitly disabled. Some underlying series support multiple derived metrics.
+The default configuration collects 40 FRED series and one Shiller historical price series and keeps one restricted series explicitly disabled. Some underlying series support multiple derived metrics.
 
 | Displayed measure          | Source IDs                                                                              | Definition                                                                                                                                                                               |
 | -------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -92,6 +92,10 @@ The default configuration collects 40 FRED series and keeps one restricted serie
 | High-yield credit spread   | `BAMLH0A0HYM2` (disabled)                                                               | Correct ICE BofA option-adjusted spread series, subject to redistribution restrictions. HYG's ETF share price is not this measure.                                                       |
 
 Exact calendar lags matter. A missing month does not make the previous available month a valid substitute for a one-month or twelve-month comparison. Historical observations can be revised, including payroll benchmarks and seasonal adjustments. All calculations use the currently retrieved vintage; this is not a point-in-time backtesting dataset.
+
+### Long-run consumer sentiment and equities
+
+The Risk tab's independent long-run chart defaults to ALL, with 10Y, 20Y and 40Y alternatives. The Michigan sentiment history requests November 1952 onward, with sparse pre-1978 observations shown as points and missing months left blank. The left axis is linear. The right axis is logarithmic and shows nominal monthly average S&P stock-price levels from Robert Shiller via [DataHub Core](https://datahub.io/core/s-and-p-500) (ODC-PDDL-1.0); values before March 1957 refer to the predecessor index. This is a price index, not total return or intraday SPX. The final provisional source month is intentionally omitted. Both histories use a complete calendar-month axis and separate release dates, without forward-filling. The Shiller CSV is fetched without transmitting FRED API credentials and is subject to the same timeout, retry and retained-data safeguards. Other chart histories keep their normal seven-year collection window.
 
 ### Matched-quarter real earnings
 
