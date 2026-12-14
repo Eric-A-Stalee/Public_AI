@@ -391,7 +391,8 @@
     "sourceUrl": "https://fred.stlouisfed.org/series/UMCSENT",
     "enabled": true,
     "category": "risk",
-    "notes": "Copyrighted: citation required. Source: Surveys of Consumers, University of Michigan. FRED supplies this series with a one-month delay."
+    "notes": "Copyrighted: citation required. Source: Surveys of Consumers, University of Michigan. FRED supplies this series with a one-month delay. Long-run history starts in November 1952, with irregular observations before 1978; missing months remain missing.",
+    "startDate": "1952-11-01"
   },
   "NFCI": {
     "id": "NFCI",
@@ -488,5 +489,19 @@
     "enabled": true,
     "category": "labor",
     "notes": "Seasonally adjusted. Fixed employment weights reduce occupation and industry composition effects; wages and salaries only, not benefits or weekly take-home pay."
+  },
+  "SHILLERSPX": {
+    "id": "SHILLERSPX",
+    "label": "S&P 500 historical price index (monthly average)",
+    "unit": "index",
+    "frequency": "monthly",
+    "staleAfterDays": 110,
+    "source": "Robert Shiller via DataHub Core (ODC-PDDL-1.0)",
+    "sourceUrl": "https://datahub.io/core/s-and-p-500",
+    "enabled": true,
+    "category": "risk",
+    "provider": "shiller",
+    "startDate": "1952-11-01",
+    "notes": "Nominal price index, not total return; historical S&P predecessor before March 1957. Monthly average daily closing prices; newest published row excluded because it can be provisional."
   }
 }
