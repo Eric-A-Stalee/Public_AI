@@ -12,6 +12,7 @@ import {
   parseFredCsv,
   parseFredJson,
   readSnapshot,
+  refreshHealth,
   validDate,
   validateSnapshot,
 } from "../scripts/data-lib.mjs";
@@ -367,4 +368,111 @@ test("atomic snapshot write roundtrips and leaves no temporary files", async () 
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("public CSV refusal pauses other workers and retries once, API 403 never retries", async () => {
+  for (const apiKey of ["", "private"]) {
+    let time = 0;
+    const starts = [];
+    const result = await collectSnapshot(
+      { UNRATE: metadata("UNRATE"), PAYEMS: metadata("PAYEMS") },
+      previous(),
+      {
+        now: clock,
+        apiKey,
+        clock: () => time,
+        sleep: async (ms) => {
+          time += ms;
+        },
+        requestOptions: {
+          fetchImpl: async (url) => {
+            starts.push([url.hostname, time]);
+            return new Response("denied", { status: 403 });
+          },
+        },
+      },
+    );
+    assert.equal(starts.length, apiKey ? 2 : 4);
+    for (const [i, [host, start]] of starts.entries()) {
+      assert.equal(host, apiKey ? "api.stlouisfed.org" : "fred.stlouisfed.org");
+      if (i) assert.ok(start - starts[i - 1][1] >= (apiKey ? 600 : 5000));
+    }
+    assert.equal(result.series.UNRATE.fetchedAt, priorTime);
+    assert.equal(result.series.UNRATE.error, "FRED returned HTTP 403.");
+  }
+});
+
+test("CSV can recover on the delayed attempt", async () => {
+  let attempts = 0;
+  const rows = await fetchFredSeries("UNRATE", {
+    startDate: "2019-01-01",
+    endDate: "2026-10-16",
+    fetchImpl: async () =>
+      ++attempts === 1
+        ? new Response("", { status: 403 })
+        : new Response("DATE,UNRATE\n2026-09-01,4.4"),
+    sleep: async (ms) => assert.equal(ms, 5000),
+  });
+  assert.equal(rows[0].value, 4.4);
+});
+
+test("block widespread FRED failures even when Shiller succeeds", async () => {
+  const ids = Array.from({ length: 40 }, (_, i) => "F" + i);
+  const config = {
+    ...Object.fromEntries(ids.map((id) => [id, metadata(id)])),
+    SHILLERSPX: metadata("SHILLERSPX", { provider: "shiller" }),
+    OFF: metadata("OFF", { enabled: false, reason: "restricted" }),
+  };
+  for (const failures of [40, 29, 22, 20, 19, 1, 0]) {
+    const snapshot = await collectSnapshot(config, null, {
+      ...noDelay,
+      fetchSeries: async (id) => {
+        if (ids.slice(0, failures).includes(id))
+          throw new Error("FRED returned HTTP 403.");
+        return oldSeries(id).observations;
+      },
+    });
+    const health = refreshHealth(config, snapshot);
+    assert.equal(health.publish, failures < 20);
+    assert.equal(health.failed, failures);
+    assert.ok(health.summary.includes(`${40 - failures}/40`));
+  }
+});
+
+test("shared rate limit stops new FRED starts at the time budget without blocking Shiller", async () => {
+  let time = 0;
+  let calls = 0;
+  const snapshot = await collectSnapshot(
+    {
+      UNRATE: metadata("UNRATE"),
+      PAYEMS: metadata("PAYEMS"),
+      SHILLERSPX: metadata("SHILLERSPX", { provider: "shiller" }),
+    },
+    previous(),
+    {
+      now: clock,
+      concurrency: 1,
+      clock: () => time,
+      sleep: async (ms) => {
+        assert.equal(ms, 30_000);
+        time += 600_000;
+      },
+      requestOptions: {
+        retries: 0,
+        fetchImpl: async (url) => {
+          if (url.hostname === "raw.githubusercontent.com")
+            return new Response("Date,SP500\n2026-07-01,5000\n2026-08-01,5050");
+          calls += 1;
+          return new Response("", {
+            status: 429,
+            headers: { "Retry-After": "120" },
+          });
+        },
+      },
+    },
+  );
+  assert.equal(calls, 1);
+  assert.match(snapshot.series.PAYEMS.error, /time budget/);
+  assert.equal(snapshot.series.PAYEMS.fetchedAt, priorTime);
+  assert.equal(snapshot.series.SHILLERSPX.status, "ok");
 });
