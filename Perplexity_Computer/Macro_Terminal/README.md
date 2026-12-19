@@ -42,7 +42,7 @@ The unit tests inject provider responses to check parsing, revisions, missing ob
 
 The browser fetches `data/latest.json` on opening the dashboard, every five minutes while it remains open, and when the user requests a check. The browser never calls FRED or receives an API key. Its check button reads the most recently published snapshot; it does not trigger a GitHub workflow or make upstream releases happen sooner. `src/model.js` derives cards, charts, changes, and descriptive readings from the same observations. There is no automatically generated financial forecast or LLM commentary.
 
-Collection uses three workers, a 15-second timeout per request, and at most two retries for transient network/server/rate-limit errors. Missing source values remain `null` gaps. Incorrect headers, malformed responses, truncated API pages, and impossible dates fail validation instead of turning into invented observations.
+Three workers share a single FRED request schedule, including retries. Starts are spaced at least 1.5 seconds apart for CSV and 600 ms for the API. A CSV 403 triggers a shared five-second pause and gets one retry if it was the first attempt. API 403s fail immediately. Rate limits pause the queue, with Retry-After capped at 30 seconds. Each request has a 15-second timeout and at most two retries for transient errors. New FRED requests stop after ten minutes. Shiller runs independently of the FRED schedule. Missing source values remain `null` gaps. Incorrect headers, malformed responses, truncated API pages, and impossible dates fail validation instead of turning into invented observations.
 
 The snapshot contract is versioned with `schemaVersion: 1`:
 
@@ -60,7 +60,7 @@ The snapshot contract is versioned with `schemaVersion: 1`:
 
 An **observation date** identifies the measured day or reference period. Monthly data commonly use the first day of the month, and quarterly GDP and median weekly earnings use the first day of the quarter; those dates are not release dates. A **retrieval timestamp** records when the upstream data were successfully checked. Recent retrieval does not imply a newly released observation. Observation-age thresholds allow for the series' normal release cadence and lag; these are operational heuristics, not a release-calendar service. University of Michigan sentiment has an explicit one-month source delay.
 
-If one source fails, its last valid observations and successful retrieval time remain available with an error status. Other successfully refreshed sources can still be published. If **all enabled sources fail**, the CLI exits unsuccessfully, retains the prior successful generation time, and saves failure metadata locally. The workflow then stops: it neither commits that failed attempt nor replaces the live Pages deployment. The existing site keeps its prior snapshot, whose timestamps continue to age. A subsequent browser fetch failure also retains the last validated dataset in the open page. No fallback fabricates history or fills missing observations with a previous month's value.
+If one source fails, its last valid observations and successful retrieval time remain available with an error status. The CLI reports separate FRED coverage and emits an Actions warning for partial publication. Publication requires at least one success and **more than half of enabled FRED series** to refresh when FRED is configured. Shiller and disabled series do not count toward FRED coverage. Below that threshold the CLI logs failures and exits unsuccessfully before writing, so the existing snapshot, data commit and live deployment remain untouched. Repeated CSV 403s warrant checking the Actions secret `FRED_API_KEY` and using the supported API. A subsequent browser fetch failure also retains the last validated dataset in the open page. No fallback fabricates history or fills missing observations with a previous month's value.
 
 ## Coverage and definitions
 
@@ -145,7 +145,7 @@ FRED is an aggregator, not a blanket license for all underlying data. Source lin
 Two repository-level workflows are included:
 
 - `.github/workflows/macro-terminal-ci.yml` runs dependency installation, mocked unit/collector tests, production build, and Chromium tests for relevant pull requests and main-branch changes. It has read-only repository permission, no provider secrets, and no deployment capability.
-- `.github/workflows/macro-terminal-refresh.yml` runs on relevant pushes to `main`, manual dispatch, and at **02:17, 10:17, and 18:17 UTC**. It collects observations, validates and builds the dashboard, commits only `public/data/latest.json`, and deploys a static Pages artifact. Partial source failures are visible in that snapshot; a total collection failure stops publication.
+- `.github/workflows/macro-terminal-refresh.yml` runs on relevant pushes to `main`, manual dispatch, and at **02:17, 10:17, and 18:17 UTC**. It collects observations, validates and builds the dashboard, commits only `public/data/latest.json`, and deploys a static Pages artifact. Partial source failures are visible in eligible snapshots. Insufficient FRED coverage stops publication.
 
 Initial repository setup is required after merging:
 

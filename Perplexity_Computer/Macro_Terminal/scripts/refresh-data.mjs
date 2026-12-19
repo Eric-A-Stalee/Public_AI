@@ -2,7 +2,12 @@
 /** Fetch seven years of observations and atomically update the public snapshot. */
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { atomicWriteJson, collectSnapshot, readSnapshot } from "./data-lib.mjs";
+import {
+  atomicWriteJson,
+  collectSnapshot,
+  readSnapshot,
+  refreshHealth,
+} from "./data-lib.mjs";
 
 const configPath = fileURLToPath(
   new URL("../config/series.json", import.meta.url),
@@ -21,16 +26,20 @@ try {
         `${series.id}: ${series.status}${series.error ? ` — ${series.error}` : ` (${series.observations.length} observations)`}`,
       ),
   });
+  const health = refreshHealth(config, snapshot);
+  const mode = process.env.FRED_API_KEY?.trim() ? "API" : "public CSV";
+  const summary = `[${mode}] ${health.summary}`;
+  if (!health.publish) {
+    throw new Error(
+      `${summary} Publication requires a successful refresh and a majority of enabled FRED series. Snapshot unchanged.`,
+    );
+  }
   await atomicWriteJson(outputPath, snapshot);
-  const entries = Object.values(snapshot.series);
-  const ok = entries.filter((series) => series.status === "ok").length;
-  const failed = entries.filter((series) => series.status === "error").length;
-  console.log(
-    `Saved ${ok} refreshed, ${failed} failed, ${entries.length - ok - failed} disabled series.`,
-  );
-  // Partial refreshes are valid deployable snapshots. Total failure signals CI
-  // failure after saving honest failure metadata; old observations remain intact.
-  if (ok === 0) process.exitCode = 1;
+  if (health.failed) {
+    console.warn(
+      `::warning::${summary} Check retained series and retrieval dates.`,
+    );
+  } else console.log(summary);
 } catch (error) {
   console.error(`Data refresh stopped: ${error.message}`);
   process.exitCode = 1;

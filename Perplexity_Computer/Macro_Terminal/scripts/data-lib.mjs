@@ -307,6 +307,34 @@ async function responseText(response) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+// Serialize starts (including retries), not response bodies. A refusal can
+// extend the cooldown while the next worker is already waiting.
+function fredPacer(spacing, sleep, clock) {
+  let queue = Promise.resolve();
+  let next = 0;
+  const deadline = clock() + 10 * 60_000;
+  return {
+    pause(ms) {
+      next = Math.max(next, clock() + ms);
+    },
+    wait() {
+      queue = queue.then(async () => {
+        while (true) {
+          const time = clock();
+          if (Math.max(next, time) >= deadline)
+            throw new Error("FRED collection time budget exhausted.");
+          if (time >= next) {
+            next = time + spacing;
+            return;
+          }
+          await sleep(next - time);
+        }
+      });
+      return queue;
+    },
+  };
+}
+
 export async function fetchFredSeries(
   id,
   {
@@ -318,6 +346,7 @@ export async function fetchFredSeries(
     retries = 2,
     sleep = delay,
     provider = "fred",
+    pacer,
   } = {},
 ) {
   if (
@@ -365,6 +394,7 @@ export async function fetchFredSeries(
     );
   }
   for (let attempt = 0; attempt <= retries; attempt += 1) {
+    await pacer?.wait();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     let retryDelay = 0;
@@ -376,13 +406,22 @@ export async function fetchFredSeries(
         },
       });
       if (!response.ok) {
+        // CSV exports sometimes refuse only part of a run. Give them one
+        // delayed retry. Never retry a forbidden authenticated request.
+        const refused = !shiller && !useApi && response.status === 403;
         const retryable =
+          (refused && attempt === 0) ||
           [408, 425, 429].includes(response.status) || response.status >= 500;
         const retryAfter = response.headers.get("retry-after");
-        const retryAfterMs =
-          retryAfter && /^\d+$/.test(retryAfter)
-            ? Math.min(Number(retryAfter) * 1000, 30_000)
-            : 0;
+        const requested = /^\d+$/.test(retryAfter)
+          ? Number(retryAfter) * 1000
+          : Date.parse(retryAfter) - Date.now();
+        const retryAfterMs = Math.min(
+          30_000,
+          Math.max(refused ? 5000 : 0, requested || 0),
+        );
+        if (refused || response.status === 429 || (retryable && retryAfterMs))
+          pacer?.pause(Math.max(1000, retryAfterMs));
         await response.body?.cancel();
         throw new ProviderError(
           `${shiller ? "Shiller" : "FRED"} returned HTTP ${response.status}.`,
@@ -441,7 +480,8 @@ export async function collectSnapshot(
     fetchSeries = fetchFredSeries,
     requestOptions = {},
     sleep = delay,
-    requestSpacingMs = 250,
+    requestSpacingMs = apiKey ? 600 : 1500,
+    clock = Date.now,
     onResult = () => {},
   } = {},
 ) {
@@ -449,6 +489,9 @@ export async function collectSnapshot(
   if (previous) validateSnapshot(previous);
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 5)
     throw new Error("Concurrency must be between 1 and 5.");
+  if (!Number.isFinite(requestSpacingMs) || requestSpacingMs < 0)
+    throw new Error("Invalid request spacing.");
+  const pacer = fredPacer(requestSpacingMs, sleep, clock);
   const attemptedAt = now().toISOString();
   const today = attemptedAt.slice(0, 10);
   const startDate = backfillStart(today, years);
@@ -477,7 +520,9 @@ export async function collectSnapshot(
       try {
         const observations = normalizeObservations(
           await fetchSeries(id, {
+            sleep,
             ...requestOptions,
+            pacer: metadata.provider === "shiller" ? undefined : pacer,
             apiKey,
             startDate: seriesStart,
             endDate: today,
@@ -509,7 +554,6 @@ export async function collectSnapshot(
         });
       }
       onResult(results.get(id));
-      if (requestSpacingMs > 0) await sleep(requestSpacingMs);
     }
   };
   await Promise.all(
@@ -531,5 +575,24 @@ export async function collectSnapshot(
       "Each successful request replaces its historical window to incorporate revisions. Failed series retain their last successful observations and retrieval timestamp.",
       "Source attribution and series-specific restrictions are recorded in config/series.json. FRED is an aggregator; original providers retain their applicable rights.",
     ],
+  };
+}
+
+// An independent Shiller success must never mask a widespread FRED outage.
+export function refreshHealth(config, snapshot) {
+  validateSnapshot(snapshot);
+  const fred = Object.values(config).filter(
+    (source) => source.enabled && source.provider !== "shiller",
+  );
+  const refreshed = fred.filter(
+    ({ id }) => snapshot.series[id]?.status === "ok",
+  ).length;
+  const entries = Object.values(snapshot.series);
+  const ok = entries.filter((series) => series.status === "ok").length;
+  const failed = entries.filter((series) => series.status === "error").length;
+  return {
+    publish: ok > 0 && (!fred.length || refreshed * 2 > fred.length),
+    failed,
+    summary: `FRED refreshed ${refreshed}/${fred.length}. Overall ${ok} refreshed, ${failed} failed, ${entries.length - ok - failed} disabled.`,
   };
 }
